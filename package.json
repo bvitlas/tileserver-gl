@@ -112,5 +112,11 @@
   "bugs": {
     "url": "https://github.com/maptiler/tileserver-gl/issues"
   },
-  "homepage": "https://github.com/maptiler/tileserver-gl#readme"
+  "homepage": "https://github.com/maptiler/tileserver-gl#readme",
+  "allowScripts": {
+    "canvas@3.2.3": true,
+    "sqlite3@5.1.7": true,
+    "@maplibre/maplibre-gl-native@6.4.1": true,
+    "sharp@0.34.5": true
+  }
 }
