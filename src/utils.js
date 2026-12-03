@@ -414,6 +414,105 @@ export function mergeTilejsonAttribution(existing) {
 }
 
 /**
+ * Removes standalone Mappinest credits while preserving other source HTML.
+ * @param {unknown} existing - TileJSON attribution value.
+ * @returns {string} Attribution without recognized Mappinest credits.
+ */
+export function removeMappinestAttribution(existing) {
+  if (typeof existing !== 'string') return '';
+
+  //1.1 Protect HTML fragments and identify links that contain only our credit.
+  const ranges = [];
+  const fragments = [
+    ...existing.matchAll(
+      /<!--[\s\S]*?-->|<a\b(?:[^<>"']|"[^"]*"|'[^']*')*>[\s\S]*?<\/a\s*>|<(?:[^<>"']|"[^"]*"|'[^']*')*>/gi,
+    ),
+  ];
+  const creditPattern =
+    /^(?:(?:©|&copy;|&#169;|&#x0*a9;)\s*)?(?:www\.)?mappinest(?:\.com)?$/i;
+
+  for (const fragment of fragments) {
+    const link = fragment[0].match(
+      /^<a\b((?:[^<>"']|"[^"]*"|'[^']*')*)>([\s\S]*?)<\/a\s*>$/i,
+    );
+    if (!link) continue;
+
+    const hrefs = [
+      ...link[1].matchAll(
+        /\s+([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>\x60]+)))?/g,
+      ),
+    ].filter((attribute) => attribute[1].toLowerCase() === 'href');
+    if (hrefs.length !== 1) continue;
+
+    const href = hrefs[0][2] ?? hrefs[0][3] ?? hrefs[0][4] ?? '';
+    if (!/^(?:https?:)?\/\//i.test(href)) continue;
+    let url;
+    try {
+      url = new URL(href.startsWith('//') ? 'https:' + href : href);
+    } catch {
+      continue;
+    }
+    if (
+      !['mappinest.com', 'www.mappinest.com'].includes(url.hostname) ||
+      url.username ||
+      url.password
+    ) {
+      continue;
+    }
+
+    const label = link[2]
+      .replace(/<(?:[^<>"']|"[^"]*"|'[^']*')*>/g, '')
+      .replace(/&nbsp;|&#160;|&#x0*a0;/gi, ' ')
+      .trim();
+    if (!creditPattern.test(label)) continue;
+
+    const prefix = existing
+      .slice(0, fragment.index)
+      .match(/(?:©|&copy;|&#169;|&#x0*a9;)\s*$/i);
+    ranges.push({
+      start: fragment.index - (prefix ? prefix[0].length : 0),
+      end: fragment.index + fragment[0].length,
+    });
+  }
+
+  //1.2 Match whole text credits between separators, outside protected HTML.
+  for (const match of existing.matchAll(
+    /(^|[,|·•])\s*((?:(?:©|&copy;|&#169;|&#x0*a9;)\s*)?(?:www\.)?mappinest(?:\.com)?)\s*(?=$|[,|·•])/gi,
+  )) {
+    const start = match.index + match[0].indexOf(match[2], match[1].length);
+    const end = start + match[2].length;
+    if (
+      fragments.some(
+        (fragment) =>
+          start < fragment.index + fragment[0].length && end > fragment.index,
+      )
+    ) {
+      continue;
+    }
+    ranges.push({ start, end });
+  }
+
+  //1.3 Remove credits from right to left and clean only adjacent separators.
+  let result = existing;
+  for (const { start, end } of ranges.sort(
+    (left, right) => right.start - left.start,
+  )) {
+    const before = result.slice(0, start);
+    const after = result.slice(end);
+    const followingSeparator = after.match(/^\s*[,|·•]\s*/);
+    const precedingSeparator = before.match(/\s*[,|·•]\s*$/);
+    if (followingSeparator) {
+      result = before + after.slice(followingSeparator[0].length);
+    } else if (precedingSeparator) {
+      result = before.slice(0, -precedingSeparator[0].length) + after;
+    } else {
+      result = before + after;
+    }
+  }
+  return result.trim();
+}
+
+/**
  * Reads a file and returns a Promise with the file data.
  * @param {string} filename - Path to the file to read.
  * @returns {Promise<Buffer>} - A Promise that resolves with the file data as a Buffer or rejects with an error.

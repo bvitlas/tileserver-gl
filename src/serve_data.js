@@ -16,6 +16,7 @@ import {
   fetchTileData,
   lonLatToTilePixel,
   mergeTilejsonAttribution,
+  removeMappinestAttribution,
 } from './utils.js';
 import { getPMtilesInfo, openPMtiles } from './pmtiles_adapter.js';
 import { gunzipP, gzipP } from './promises.js';
@@ -484,8 +485,30 @@ export const serve_data = {
       if (!item) {
         return res.sendStatus(404);
       }
+
+      //1.1 Accept only one explicit boolean attribution parameter.
+      const attribution = req.query.attribution;
+      if (
+        attribution !== undefined &&
+        attribution !== 'true' &&
+        attribution !== 'false'
+      ) {
+        return res.status(400).json({
+          error: {
+            code: 'INVALID_REQUEST',
+            message: 'The attribution parameter must be true or false.',
+          },
+        });
+      }
+
+      //1.2 Remove only recognized Mappinest credits from this response.
       const tileSize = undefined;
       const info = clone(item.tileJSON);
+      if (attribution === 'false') {
+        info.attribution = removeMappinestAttribution(info.attribution);
+      }
+
+      //1.3 Generate tile URLs without forwarding the metadata-only parameter.
       info.tiles = getTileUrls(
         req,
         info.tiles,
